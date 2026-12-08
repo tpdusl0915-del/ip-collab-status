@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>올리브영 IP 콜라보 전체 진행 관리</title>
+<meta name="claude:search" content="올리브영 채널의 IP 콜라보 진행을 한 화면에서 관리하는 대시보드입니다. 품목 리스트, 재고와 발주, 일정과 할 일, 확인 링크를 탭으로 나눠 보고 바로 고칠 수 있습니다. 표 컬럼, 필터, 탭, 분류 항목까지 직접 더하고 지울 수 있는 진행 관리 보드입니다. 내용을 복사해 다른 화면으로 옮기거나 외부 공유용 사본으로 내보낼 수 있습니다.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
 <style>
 :root{
@@ -743,6 +744,18 @@ table.grid .tag{display:inline-block;border-radius:4px;padding:1px 6px;font-size
         <button class="btn danger" type="button" id="reset">전체 비우기</button>
         <input type="file" id="impfile" accept="application/json,.json" hidden>
         <button class="btn" type="button" id="versions" hidden>이전 버전 되돌리기</button>
+      </div>
+      <div class="actions" style="justify-content:flex-start;margin-top:8px">
+        <button class="btn" type="button" id="copydata">현재 내용 복사</button>
+        <button class="btn" type="button" id="pasteopen">붙여넣어 가져오기</button>
+      </div>
+      <p class="muted small" style="margin-top:6px"><b>현재 내용 복사 → 붙여넣어 가져오기</b>는 파일 없이 내용을 옮기는 방법입니다. 공개 링크에서 <b>현재 내용 복사</b>를 누르고, 이 쪽에서 <b>붙여넣어 가져오기</b>를 눌러 칸에 붙여넣으면 (Ctrl+V) 그대로 옮겨집니다. 외부 저장소에 직접 연결할 수 없는 화면에서도 쓸 수 있습니다.</p>
+      <div id="pastewrap" hidden style="margin-top:8px">
+        <textarea id="pastebox" rows="4" placeholder="여기에 붙여넣으세요 (Ctrl+V)" style="width:100%;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px"></textarea>
+        <div class="actions" style="justify-content:flex-start;margin-top:6px">
+          <button class="btn primary" type="button" id="pasteok">이 내용으로 바꾸기</button>
+          <button class="btn" type="button" id="pastecancel">취소</button>
+        </div>
       </div>
       <div id="vlist" style="display:grid;gap:6px;margin-top:10px" hidden></div>
       <p class="muted xs" id="usage"></p>
@@ -1552,7 +1565,7 @@ function renderLock(){
     $('#notice').style.color='var(--muted)';
     $('#notice').style.borderColor='var(--line)';
     $('#lock-btn').hidden=true; $('#lock-code').hidden=true;
-    ['#snap','#snap2','#imp','#seed','#reset','#po-up'].forEach(function(s){ var b=$(s); if(b) b.hidden=true; });
+    ['#snap','#snap2','#imp','#pasteopen','#seed','#reset','#po-up'].forEach(function(s){ var b=$(s); if(b) b.hidden=true; });
     var sc=$('#snap-code'); if(sc && sc.parentNode) sc.parentNode.hidden=true;
     $('#doc-title').contentEditable='false';
     $('#lead').contentEditable='false';
@@ -1575,11 +1588,11 @@ function renderLock(){
   if(seedMode){
     /* 공유본에서는 잠겨 있는 동안 데이터 관리 버튼을 아예 감춥니다. */
     var hide=!canWrite;
-    ['#snap','#snap2','#imp','#seed','#reset'].forEach(function(s){ var b=$(s); if(b) b.hidden=hide; });
+    ['#snap','#snap2','#imp','#pasteopen','#seed','#reset'].forEach(function(s){ var b=$(s); if(b) b.hidden=hide; });
     var sc2=$('#snap-code'); if(sc2 && sc2.parentNode) sc2.parentNode.hidden=hide;
     var sa=$('#snap-api'); if(sa && sa.parentNode) sa.parentNode.hidden=hide;
     var vb=$('#versions'); if(vb) vb.hidden = hide || !shareOn();
-    if(hide){ var vl=$('#vlist'); if(vl) vl.hidden=true; }
+    if(hide){ var vl=$('#vlist'); if(vl) vl.hidden=true; var pw=$('#pastewrap'); if(pw) pw.hidden=true; }
   }
 }
 $('#lock-btn').onclick = function(){
@@ -3831,6 +3844,49 @@ $('#exp').onclick=function(){
   saveFile(docName()+'_'+todayKey+'.json', JSON.stringify(data,null,2), 'application/json');
 };
 $('#imp').onclick=function(){ $('#impfile').click(); };
+/* ---- 파일 없이 내용 옮기기 (복사 → 붙여넣기) ----
+   아티팩트 화면은 바깥 주소로 나갈 수 없어서 공유 저장소를 직접 읽지 못합니다.
+   공개 링크에서 복사한 내용을 그대로 받아 넣는 길을 둡니다. */
+function dataText(){ return JSON.stringify(data); }
+function applyData(o){
+  if(!o || typeof o!=='object') throw 0;
+  var ok=false; COLLECTIONS.forEach(function(c){ if(Array.isArray(o[c])) ok=true; });
+  if(!ok && !(o.meta&&typeof o.meta==='object')) throw 0;
+  COLLECTIONS.forEach(function(c){ data[c]=Array.isArray(o[c])?o[c]:[]; });
+  data.meta = (o.meta&&typeof o.meta==='object')?o.meta:{};
+  save(); applyMeta(); renderAll();
+}
+$('#copydata').onclick=function(){
+  var t=dataText();
+  var done=function(){ toast('복사했습니다. 옮길 화면에서 "붙여넣어 가져오기"에 붙여넣으세요.'); };
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(t).then(done, function(){ copyFallback(t, done); });
+  } else copyFallback(t, done);
+};
+function copyFallback(t, done){
+  /* 클립보드가 막힌 화면에서는 칸에 내용을 띄워 직접 복사하게 합니다. */
+  var w=$('#pastewrap'), b=$('#pastebox');
+  w.hidden=false; b.value=t; b.focus(); b.select();
+  try{ if(document.execCommand('copy')){ done(); return; } }catch(e){}
+  toast('아래 칸의 내용을 직접 복사해 주세요 (Ctrl+A → Ctrl+C).');
+}
+$('#pasteopen').onclick=function(){
+  var w=$('#pastewrap'), b=$('#pastebox');
+  w.hidden=!w.hidden;
+  if(!w.hidden){ b.value=''; b.focus(); }
+};
+$('#pastecancel').onclick=function(){ $('#pastewrap').hidden=true; $('#pastebox').value=''; };
+$('#pasteok').onclick=function(){
+  var t=($('#pastebox').value||'').trim();
+  if(!t){ toast('붙여넣은 내용이 없습니다.'); return; }
+  try{
+    var o=JSON.parse(t);
+    if(o && o.data && typeof o.data==='object' && !Array.isArray(o.data)) o=o.data; /* 스냅샷 통째로 붙여넣어도 받습니다 */
+    applyData(o);
+    $('#pastewrap').hidden=true; $('#pastebox').value='';
+    toast('옮겨 왔습니다.');
+  }catch(err){ toast('읽을 수 없는 내용입니다. "현재 내용 복사"로 복사한 내용만 가져올 수 있습니다.'); }
+};
 $('#impfile').addEventListener('change', function(e){
   var f=e.target.files&&e.target.files[0]; if(!f) return;
   var r=new FileReader();
