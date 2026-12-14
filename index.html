@@ -1151,7 +1151,7 @@ var snapshotMode=false, snapshotAt=0;
 var seedMode=false;                   /* 수정 가능한 공유본 — 고친 내용은 이 브라우저에 저장됩니다 */
 /* 구글 공유 저장소 — 링크를 연 사람들이 같은 내용을 함께 고칩니다.
    읽기는 누구나, 저장은 수정 코드를 아는 사람만 (코드는 저장소가 확인합니다). */
-var share={ url:'', rev:0, at:0, code:'', busy:false, dirty:false, poll:null, loaded:false };
+var share={ url:'', rev:0, at:0, code:'', busy:false, dirty:false, poll:null, loaded:false, checking:false };
 function shareOn(){ return !!share.url; }
 function load(){
   var sd=document.getElementById('snapshot-data');
@@ -1446,7 +1446,7 @@ function shareApply(res){
 }
 function shareLoad(first){
   if(!shareOn()) return;
-  shareSay('공유 저장소를 읽는 중…');
+  if(first || !share.loaded) shareSay('공유 저장소를 읽는 중…');
   shareGet('action=load').then(function(res){
     if(!res || !res.ok){ shareSay('공유 저장소를 읽지 못했습니다 — 지금 보이는 내용은 이 브라우저 기준입니다.', true); return; }
     share.loaded=true;
@@ -1455,9 +1455,16 @@ function shareLoad(first){
       shareSay('공유 저장소가 아직 비어 있습니다. 수정 코드로 잠금을 풀고 한 번 저장하면 올라갑니다.');
       return;
     }
+    /* 받아오는 사이에 글자를 치기 시작했다면, 끝낼 때까지 화면을 건드리지 않습니다. */
+    if(!first && shareHold()){ setTimeout(function(){ shareLoad(false); }, 1500); return; }
     shareApply(res);
-    shareSay('공유 저장소 내용입니다 · 저장 시각 '+hhmm(share.at));
-    if(first) toast('공유 저장소에서 최신 내용을 불러왔습니다.');
+    if(first){
+      shareSay('공유 저장소 내용입니다 · 저장 시각 '+hhmm(share.at));
+      toast('공유 저장소에서 최신 내용을 불러왔습니다.');
+    }else{
+      shareSay('다른 사람이 고친 내용을 받았습니다 · '+hhmm(share.at));
+      toast('다른 사람이 고친 내용이 반영되었습니다.');
+    }
   }, function(){
     shareSay('공유 저장소에 연결하지 못했습니다 — 지금 보이는 내용은 이 브라우저 기준입니다.', true);
   });
@@ -1469,7 +1476,7 @@ function sharePush(){
   sharePost({ action:'save', code:share.code, rev:share.rev, data:data }).then(function(res){
     share.busy=false;
     if(res && res.ok){
-      share.rev=res.rev; share.at=res.at;
+      share.rev=res.rev; share.at=res.at; shareLastCheck=Date.now();
       shareSay('공유 저장소에 저장됨 · '+hhmm(share.at)+' (링크를 연 모두가 이 내용을 봅니다)');
       shareBar(false);
       if(share.dirty){ share.dirty=false; sharePush(); }
@@ -1504,15 +1511,42 @@ function shareBar(show, res){
     }, function(){ share.busy=false; shareSay('덮어쓰지 못했습니다.', true); });
   }},'내 내용으로 덮어쓰기'));
 }
-/* 보기만 하는 동안에는 주기적으로 새 내용이 있는지 봅니다. */
+/* ---- 실시간 반영 ----
+   몇 초마다 공유 저장소의 판 번호만 가볍게 물어보고, 바뀌었을 때만 내용을 받아옵니다.
+   잠금을 푼 사람(편집 중)도 함께 받습니다. 다만 글자를 치고 있거나 창이 열려 있을 때는
+   화면이 갈아끼워지면 안 되므로 그 순간만 건너뜁니다. */
+var SHARE_FAST_MS=4000;     /* 보고 있거나 고치는 중 */
+var SHARE_SLOW_MS=20000;    /* 한동안 손대지 않을 때 (서버 호출을 아낍니다) */
+var shareLastCheck=0, shareLastAct=Date.now();
+function shareGap(){ return (canWrite || Date.now()-shareLastAct < 120000)? SHARE_FAST_MS : SHARE_SLOW_MS; }
+function shareHold(){
+  if(share.busy || share.dirty) return true;                       /* 내 저장이 아직 안 끝남 */
+  var ov=$('#overlay'); if(ov && !ov.hidden) return true;          /* 수정 창이 열려 있음 */
+  var po=$('#po-overlay'); if(po && !po.hidden) return true;
+  var bar=$('#share-bar'); if(bar && !bar.hidden) return true;     /* 충돌 안내 중 */
+  if(dragId) return true;                                          /* 줄을 끌어 옮기는 중 */
+  return typing();                                                 /* 입력칸에 커서가 있음 */
+}
+function sharePollOnce(now){
+  if(!shareOn() || share.checking || document.hidden || shareHold()) return;
+  if(!now && Date.now()-shareLastCheck < shareGap()) return;
+  share.checking=true; shareLastCheck=Date.now();
+  shareGet('action=rev').then(function(res){
+    share.checking=false;
+    if(res && res.ok && res.rev && res.rev!==share.rev) shareLoad(false);
+  }, function(){ share.checking=false; });
+}
 function sharePollStart(){
   if(!shareOn() || share.poll) return;
-  share.poll=setInterval(function(){
-    if(canWrite || share.busy || document.hidden) return;   /* 고치는 중에는 건드리지 않습니다 */
-    shareGet('action=rev').then(function(res){
-      if(res && res.ok && res.rev && res.rev!==share.rev) shareLoad(false);
-    }, function(){});
-  }, 20000);
+  share.poll=setInterval(function(){ sharePollOnce(false); }, 1000);
+  /* 화면을 만지면 '보고 있는 중'으로 보고 더 자주 확인합니다. */
+  ['pointerdown','keydown','wheel','touchstart'].forEach(function(ev){
+    document.addEventListener(ev, function(){ shareLastAct=Date.now(); }, {passive:true, capture:true});
+  });
+  /* 다른 창을 보다 돌아오거나 다시 연결되면 곧바로 확인합니다. */
+  document.addEventListener('visibilitychange', function(){ if(!document.hidden){ shareLastAct=Date.now(); sharePollOnce(true); } });
+  window.addEventListener('focus', function(){ sharePollOnce(true); });
+  window.addEventListener('online', function(){ sharePollOnce(true); });
 }
 function shareInit(){
   if(!shareOn()) return;
