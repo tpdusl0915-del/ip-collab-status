@@ -194,7 +194,7 @@ button.clitem{cursor:pointer}
 .donefoot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 2px;flex-wrap:wrap}
 .donetoggle{border:1px solid #e5e7eb;background:#fff;border-radius:999px;padding:3px 10px;font-size:12px;cursor:pointer;color:#374151}
 .donetoggle:hover{background:#f3f4f6}
-.evrow{display:grid;grid-template-columns:auto auto auto auto minmax(0,1fr) auto auto auto;gap:6px;align-items:center;
+.evrow{display:grid;grid-template-columns:auto auto auto auto minmax(0,1fr) auto auto;gap:6px;align-items:center;
   padding:6px 0;border-bottom:1px solid var(--line)}
 .evrow:last-child{border-bottom:0}
 .evrow input[type=date]{width:130px;font-size:12px}
@@ -1819,7 +1819,7 @@ var SPEC = {
     {k:'color', l:'색상', t:'swatch'},
     {k:'tbd', l:'미확정', t:'check'},
     {k:'star', l:'주요 일정 (★)', t:'check'},
-    {k:'done', l:'완료 (캘린더에서 줄을 긋고 아래로 내립니다)', t:'check'},
+    {k:'done', l:'완료 (목록에서 감추고 월별 캘린더에만 남깁니다)', t:'check'},
     {k:'note', l:'비고', t:'area'}]},
   todos:{ label:'할 일', fields:[
     {k:'date', l:'일자', t:'date'},
@@ -2675,14 +2675,10 @@ function renderEvList(){
     title.style.borderRadius='4px';
     var tbd=h('input',{type:'checkbox'}); tbd.checked=!!e.tbd; tbd.disabled=!canWrite;
     tbd.onchange=function(){ e.tbd=tbd.checked; save(); };
-    var dn=h('input',{type:'checkbox'}); dn.checked=!!e.done; dn.disabled=!canWrite;
-    dn.title='완료로 표시하면 캘린더에서 줄이 그어지고 아래로 내려갑니다';
-    dn.onchange=function(){ e.done=dn.checked; save(); renderAll(); };
     box.append(h('div',{class:'evrow'+((e.done||ended)?' done':'')},
       dinput('start','시작일'), h('span',{class:'tilde'},'~'), dinput('end','종료일'),
       star, title,
       (function(){ var s2=evStatus(e); return h('span',{class:'xs '+s2.cls}, s2.text); })(),
-      h('label',{class:'tbd'}, dn, '완료'),
       h('label',{class:'tbd'}, tbd, '미확정')));
   });
   box.append(doneFooter(doneCnt));
