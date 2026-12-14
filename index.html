@@ -194,6 +194,10 @@ button.clitem{cursor:pointer}
 .donefoot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 2px;flex-wrap:wrap}
 .donetoggle{border:1px solid #e5e7eb;background:#fff;border-radius:999px;padding:3px 10px;font-size:12px;cursor:pointer;color:#374151}
 .donetoggle:hover{background:#f3f4f6}
+.todotabs{display:flex;gap:6px;margin:0 0 8px;flex-wrap:wrap}
+.todotab{border:1px solid #e5e7eb;background:#fff;border-radius:999px;padding:4px 12px;font-size:12px;cursor:pointer;color:#6b7280}
+.todotab:hover{background:#f3f4f6}
+.todotab.on{background:#111827;border-color:#111827;color:#fff;font-weight:700}
 .evrow{display:grid;grid-template-columns:auto auto auto auto minmax(0,1fr) auto auto;gap:6px;align-items:center;
   padding:6px 0;border-bottom:1px solid var(--line)}
 .evrow:last-child{border-bottom:0}
@@ -3158,6 +3162,8 @@ function renderItems(){
 /* ===================== 렌더: TO-DO / 요청 / 링크 ===================== */
 /* TO-DO는 '진행 현황' 탭(캘린더 위)과 '일정 · TO-DO' 탭 두 곳에 같은 목록을 보여 줍니다. */
 var TODO_MOUNTS = ['', '2'];
+/* 완료한 할 일은 '완료' 탭으로 옮겨 둡니다. */
+var todoView='open';
 function todoRows(){
   return data.todos.slice().sort(function(a,b){
     if(!a.done!==!b.done) return a.done?1:-1;
@@ -3168,14 +3174,28 @@ function todoRows(){
 function renderTodos(){
   var rows=todoRows();
   var open=rows.filter(function(r){ return !r.done; }).length;
+  var doneN=rows.length-open;
   TODO_MOUNTS.forEach(function(sfx){
     var ul=$('#todos'+sfx); if(!ul) return;
     ul.replaceChildren();
     var cEl=$('#todo-count'+sfx);
-    if(cEl) cEl.textContent = rows.length? '남은 할 일 '+open+'건 · 전체 '+rows.length+'건' : '';
-    var form=$('#todo-add'+sfx); if(form) form.hidden=!canWrite;
-    if(!rows.length){ ul.append(h('li',{style:'grid-template-columns:1fr'},h('span',{class:'empty'},'등록된 할 일이 없습니다.'))); return; }
-    rows.forEach(function(r){
+    if(cEl) cEl.textContent = rows.length? '진행 중 '+open+'건 · 완료 '+doneN+'건' : '';
+    var form=$('#todo-add'+sfx); if(form) form.hidden=!canWrite || todoView==='done';
+    /* 진행 중 / 완료 탭 */
+    var strip=$('#todo-tabs'+sfx);
+    if(!strip){ strip=h('div',{class:'todotabs',id:'todo-tabs'+sfx}); ul.parentNode.insertBefore(strip, ul); }
+    strip.replaceChildren(
+      h('button',{type:'button',class:'todotab'+(todoView==='open'?' on':''),
+        onclick:function(){ todoView='open'; renderTodos(); }}, '진행 중 '+open),
+      h('button',{type:'button',class:'todotab'+(todoView==='done'?' on':''),
+        onclick:function(){ todoView='done'; renderTodos(); }}, '완료 '+doneN));
+    var list=rows.filter(function(r){ return todoView==='done'? !!r.done : !r.done; });
+    if(!list.length){
+      ul.append(h('li',{style:'grid-template-columns:1fr'},h('span',{class:'empty'},
+        todoView==='done'? '완료한 할 일이 없습니다.' : (rows.length? '진행 중인 할 일이 없습니다.' : '등록된 할 일이 없습니다.'))));
+      return;
+    }
+    list.forEach(function(r){
       var cb=h('input',{type:'checkbox'}); cb.checked=!!r.done; cb.disabled=!canWrite;
       cb.title=r.done?'완료 해제':'완료로 표시';
       cb.onchange=function(){ r.done=cb.checked; save(); renderTodos(); renderTiles(); renderCal(); renderCalLegend(); };
