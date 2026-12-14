@@ -189,6 +189,11 @@ button.clitem{cursor:pointer}
 .cal .cell.ev.today{background:var(--accent-soft);border-style:solid}
 .cal .cell:hover{background:var(--soft);cursor:pointer}
 .evlist{display:grid;gap:0;align-content:start}
+.xs.st-live,.small.st-live{color:#0f766e;font-weight:700}
+.xs.st-done,.small.st-done{color:#9ca3af}
+.donefoot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 2px;flex-wrap:wrap}
+.donetoggle{border:1px solid #e5e7eb;background:#fff;border-radius:999px;padding:3px 10px;font-size:12px;cursor:pointer;color:#374151}
+.donetoggle:hover{background:#f3f4f6}
 .evrow{display:grid;grid-template-columns:auto auto auto auto minmax(0,1fr) auto auto auto;gap:6px;align-items:center;
   padding:6px 0;border-bottom:1px solid var(--line)}
 .evrow:last-child{border-bottom:0}
@@ -1095,6 +1100,23 @@ function valid(s){ return /^\d{4}-\d{2}-\d{2}$/.test(s||''); }
 function md(s){ var d=parseD(s); return (d.getMonth()+1)+'/'+d.getDate()+'('+DOW[d.getDay()]+')'; }
 function diffDays(s){ return Math.round((parseD(s)-parseD(todayKey))/864e5); }
 function dlabel(s){ var n=diffDays(s); return n===0?'D-day':n>0?'D-'+n:'D+'+(-n); }
+/* 일정 상태: 아직 안 왔으면 D-n, 오늘이 기간 안이면 진행중, 끝났으면 지남 */
+var showDoneEvents=false;
+function evStatus(e){
+  if(e && e.done) return {text:'완료', cls:'st-done'};
+  if(!e || !valid(e.start)) return {text:'', cls:'muted'};
+  var t=parseD(todayKey), s0=parseD(e.start), en=valid(e.end)? parseD(e.end) : s0;
+  if(s0>t) return {text:dlabel(e.start), cls:'muted'};
+  if(en>=t) return {text:'진행중', cls:'st-live'};
+  return {text:'지남', cls:'muted'};
+}
+/* 완료한 일정은 목록에서 감춥니다 (월별 캘린더에는 그대로 보입니다). */
+function doneFooter(n){
+  if(!n) return document.createComment('no-done');
+  var b=h('button',{type:'button',class:'donetoggle',onclick:function(){ showDoneEvents=!showDoneEvents; renderEvList(); renderEvFull(); }},
+    showDoneEvents? ('완료 '+n+'건 숨기기') : ('완료 '+n+'건 보기'));
+  return h('div',{class:'donefoot'}, h('span',{class:'muted xs'},'완료한 일정 '+n+'건은 월별 캘린더에서 확인하실 수 있습니다.'), b);
+}
 function num(v){ return v===''||v==null||isNaN(Number(v))?null:Number(v); }
 function won(v){ var n=num(v); return n==null?'—':nf.format(n)+'원'; }
 function cnt(v){ var n=num(v); return n==null?'—':nf.format(n); }
@@ -2628,8 +2650,13 @@ function renderCalLegend(){
 }
 function renderEvList(){
   var box=$('#evlist'); box.replaceChildren();
-  var list=sortedEvents();
-  if(!list.length){ box.append(h('p',{class:'empty'},'등록된 일정이 없습니다. 위 "+ 일정 추가"나 날짜 칸의 + 를 눌러 주세요.')); return; }
+  var allEv=sortedEvents();
+  var doneCnt=0; allEv.forEach(function(e){ if(e.done) doneCnt++; });
+  var list=showDoneEvents? allEv : allEv.filter(function(e){ return !e.done; });
+  if(!list.length){
+    box.append(h('p',{class:'empty'}, doneCnt? '남은 일정이 없습니다.' : '등록된 일정이 없습니다. 위 "+ 일정 추가"나 날짜 칸의 + 를 눌러 주세요.'));
+    box.append(doneFooter(doneCnt)); return;
+  }
   list.forEach(function(e){
     var ended = valid(e.end||e.start) && parseD(e.end||e.start) < parseD(todayKey);
     function dinput(key, ph){
@@ -2654,23 +2681,27 @@ function renderEvList(){
     box.append(h('div',{class:'evrow'+((e.done||ended)?' done':'')},
       dinput('start','시작일'), h('span',{class:'tilde'},'~'), dinput('end','종료일'),
       star, title,
-      h('span',{class:'muted xs'}, valid(e.start)? (parseD(e.start)>=parseD(todayKey)? dlabel(e.start) : '지남') : ''),
+      (function(){ var s2=evStatus(e); return h('span',{class:'xs '+s2.cls}, s2.text); })(),
       h('label',{class:'tbd'}, dn, '완료'),
       h('label',{class:'tbd'}, tbd, '미확정')));
   });
+  box.append(doneFooter(doneCnt));
 }
 function renderEvFull(){
   var ul=$('#evfull'); ul.replaceChildren();
-  var list=sortedEvents();
-  $('#ev-count').textContent = list.length? list.length+'건' : '';
-  if(!list.length){ ul.append(h('li',{class:'empty'},'등록된 일정이 없습니다.')); return; }
+  var allEv=sortedEvents();
+  var doneCnt=0; allEv.forEach(function(e){ if(e.done) doneCnt++; });
+  var list=showDoneEvents? allEv : allEv.filter(function(e){ return !e.done; });
+  $('#ev-count').textContent = (list.length? list.length+'건' : '') + (doneCnt&&!showDoneEvents? ' · 완료 '+doneCnt+'건 숨김' : '');
+  if(!list.length){ ul.append(h('li',{class:'empty'}, doneCnt? '남은 일정이 없습니다.' : '등록된 일정이 없습니다.')); ul.append(doneFooter(doneCnt)); return; }
   list.forEach(function(e){
     var when = valid(e.start) ? (valid(e.end)&&e.end!==e.start ? md(e.start)+' ~ '+md(e.end) : md(e.start)) : '날짜 미정';
     ul.append(h('li',{class:e.done?'done':null},
       h('button',{class:'t',style:'border:0;background:none;padding:0;text-align:left',onclick:function(){ openEdit('events',e); }},(e.done?'✓ ':'')+(e.star?'★ ':'')+(e.title||'(제목 없음)')),
-      h('span',{class:'muted small'}, valid(e.start)&&parseD(e.start)>=parseD(todayKey)? dlabel(e.start):''),
+      (function(){ var s2=evStatus(e); return h('span',{class:'small '+s2.cls}, s2.text); })(),
       h('span',{class:'meta'}, when + (e.done?' · 완료':'') + (e.tbd?' · 미확정':'') + (e.note?' · '+e.note:''))));
   });
+  ul.append(doneFooter(doneCnt));
 }
 
 /* ===================== 행 순서 바꾸기 (끌어서 이동) ===================== */
